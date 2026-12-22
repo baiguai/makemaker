@@ -7,23 +7,34 @@
 #include <string>
 #include <stdexcept>
 
+struct TemplateSpec
+{
+    std::string name;
+    std::string libs;
+    std::string cmake_deps;
+    std::string main_cpp;
+    std::string main_hpp;
+    std::string setup_checks;
+    std::string setup_prefetch;
+    std::string upgrade_body;
+    std::string windows_check;
+};
+
 void makeExecutable(const std::string& path);
 void writeFile(const std::string& path, const std::string& content);
 void writeScript(const std::string& path, const std::string& content);
-void buildCMakeList(const std::string& full_path);
 void copyTemplate(const std::string& full_path, const std::string& template_name);
+void writeTemplate(const std::string& full_path, const TemplateSpec& spec);
 
-std::string createMainCpp();
-std::string createMainHpp();
-std::string createMingwToolchain();
-std::string createCMakeConfig();
-std::string createCMakeTmplt();
+std::string createCMakeConfig(const TemplateSpec& spec);
+std::string createCMakeTmplt(const TemplateSpec& spec);
 std::string createCMakeBuild();
-std::string createCMakeBuildWindows();
+std::string createCMakeBuildWindows(const TemplateSpec& spec);
 std::string createCMakeLeak();
 std::string createCMakeRun();
 std::string createCMakeApp();
-std::string createSetup();
-std::string createUpgrade();
+std::string createSetup(const TemplateSpec& spec);
+std::string createUpgrade(const TemplateSpec& spec);
+std::string createMingwToolchain();
 
 #endif

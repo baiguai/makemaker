@@ -3,6 +3,19 @@
 
 namespace fs = std::filesystem;
 
+namespace
+{
+void replaceAll(std::string& text, const std::string& from, const std::string& to)
+{
+    std::size_t pos = 0;
+    while ((pos = text.find(from, pos)) != std::string::npos)
+    {
+        text.replace(pos, from.length(), to);
+        pos += to.length();
+    }
+}
+}
+
 void makeExecutable(const std::string& path)
 {
     fs::permissions(path,
@@ -28,25 +41,22 @@ void writeScript(const std::string& path, const std::string& content)
     makeExecutable(path);
 }
 
-
-
-
-void buildCMakeList(const std::string& full_path)
+void writeTemplate(const std::string& full_path, const TemplateSpec& spec)
 {
     fs::create_directories(full_path + "/src");
-    writeFile(full_path + "/src/main.cpp", createMainCpp());
-    writeFile(full_path + "/src/main.hpp", createMainHpp());
     fs::create_directories(full_path + "/cmake");
+    writeFile(full_path + "/src/main.cpp", spec.main_cpp);
+    writeFile(full_path + "/src/main.hpp", spec.main_hpp);
     writeScript(full_path + "/cmake/mingw-x86_64.cmake", createMingwToolchain());
-    writeScript(full_path + "/config.sh", createCMakeConfig());
-    writeScript(full_path + "/CMakeLists.txt.in", createCMakeTmplt());
+    writeScript(full_path + "/config.sh", createCMakeConfig(spec));
+    writeScript(full_path + "/CMakeLists.txt.in", createCMakeTmplt(spec));
     writeScript(full_path + "/build.sh", createCMakeBuild());
-    writeScript(full_path + "/build-windows.sh", createCMakeBuildWindows());
+    writeScript(full_path + "/build-windows.sh", createCMakeBuildWindows(spec));
     writeScript(full_path + "/leakcheck.sh", createCMakeLeak());
     writeScript(full_path + "/run.sh", createCMakeRun());
     writeScript(full_path + "/app.sh", createCMakeApp());
-    writeScript(full_path + "/setup.sh", createSetup());
-    writeScript(full_path + "/upgrade.sh", createUpgrade());
+    writeScript(full_path + "/setup.sh", createSetup(spec));
+    writeScript(full_path + "/upgrade.sh", createUpgrade(spec));
 }
 
 void copyTemplate(const std::string& full_path, const std::string& template_name)
@@ -68,94 +78,9 @@ void copyTemplate(const std::string& full_path, const std::string& template_name
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// Hello World Sources
-////////////////////////////////////////////////////////////////////////////////
-std::string createMainCpp()
-{
-    std::string output { R"SH(#include "main.hpp"
-
-int main()
-{
-    using namespace ftxui;
-
-    auto screen = ScreenInteractive::TerminalOutput();
-    auto quit = Button("Quit", screen.ExitLoopClosure());
-    auto layout = Container::Vertical({quit});
-    auto renderer = Renderer(layout, [&] {
-        return vbox({
-            text("Hello, World!") | center,
-            separator(),
-            quit->Render() | center,
-        }) | border;
-    });
-
-    screen.Loop(renderer);
-    return 0;
-}
-)SH"};
-
-    return output;
-}
-
-std::string createMainHpp()
-{
-    std::string output { R"SH(#ifndef MAIN_HPP
-#define MAIN_HPP
-
-#include <ftxui/component/component.hpp>
-#include <ftxui/component/screen_interactive.hpp>
-#include <ftxui/dom/elements.hpp>
-
-#endif
-)SH"};
-
-    return output;
-}
-
-
-
-
-// MinGW Toolchain
-////////////////////////////////////////////////////////////////////////////////
-std::string createMingwToolchain()
-{
-    std::string output { R"SH(set(CMAKE_SYSTEM_NAME Windows)
-set(CMAKE_SYSTEM_PROCESSOR x86_64)
-
-set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
-set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
-set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
-
-set(CMAKE_FIND_ROOT_PATH /usr/x86_64-w64-mingw32)
-set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
-set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
-)SH"};
-
-    return output;
-}
-
-
-
-
 // CMake Config
 ////////////////////////////////////////////////////////////////////////////////
-std::string createCMakeConfig()
+std::string createCMakeConfig(const TemplateSpec& spec)
 {
     std::string output { R"SH(#!/bin/bash
 
@@ -168,9 +93,7 @@ SOURCES=(
 )
 
 LIBS=(
-    "ftxui::screen"
-    "ftxui::dom"
-    "ftxui::component"
+<<SPEC_LIBS>>
 )
 
 HEADERS=(
@@ -178,6 +101,7 @@ HEADERS=(
 )
 )SH"};
 
+    replaceAll(output, "<<SPEC_LIBS>>", spec.libs);
     return output;
 }
 
@@ -186,7 +110,7 @@ HEADERS=(
 
 // CMake Lists Template
 ////////////////////////////////////////////////////////////////////////////////
-std::string createCMakeTmplt()
+std::string createCMakeTmplt(const TemplateSpec& spec)
 {
     std::string output { R"SH(cmake_minimum_required(VERSION 3.16)
 project(<<TARGET_NAME>> VERSION 1.0.0 LANGUAGES CXX)
@@ -199,12 +123,7 @@ add_executable(<<TARGET_NAME>>
 <<SOURCES>>
 )
 
-include(FetchContent)
-FetchContent_Declare(ftxui
-  GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI.git
-  GIT_TAG v7.0.3
-)
-FetchContent_MakeAvailable(ftxui)
+<<SPEC_CMAKE_DEPS>>
 
 # Platform-specific libraries
 if(UNIX AND NOT APPLE)
@@ -232,6 +151,7 @@ set_target_properties(<<TARGET_NAME>> PROPERTIES
 )
 )SH"};
 
+    replaceAll(output, "<<SPEC_CMAKE_DEPS>>", spec.cmake_deps);
     return output;
 }
 
@@ -291,7 +211,7 @@ rm -f "$SOURCES_TMP"
 
 # Inject library files
 for lib in "${LIBS[@]}"; do
-    if [[ "$lib" == *::* ]]; then
+    if [[ "$lib" == *::* || "$lib" != */* ]]; then
         echo "target_link_libraries($APP_NAME PRIVATE $lib)" >> ../CMakeLists.txt
     else
         echo "target_link_libraries($APP_NAME PRIVATE \${CMAKE_SOURCE_DIR}/$lib)" >> ../CMakeLists.txt
@@ -342,7 +262,7 @@ fi
 
 // CMake Build Windows
 ////////////////////////////////////////////////////////////////////////////////
-std::string createCMakeBuildWindows()
+std::string createCMakeBuildWindows(const TemplateSpec& spec)
 {
     std::string output { R"SH(#!/bin/bash
 
@@ -360,6 +280,8 @@ if [ "$1" == "r" ]; then
     BUILD_TYPE="Release"
 fi
 echo "Performing $BUILD_TYPE build."
+
+<<SPEC_WINDOWS_CHECK>>
 
 TOOLCHAIN="$(dirname "$0")/cmake/mingw-x86_64.cmake"
 
@@ -380,7 +302,7 @@ sed -i "/^<<SOURCES>>$/{
 rm -f "$SOURCES_TMP"
 
 for lib in "${LIBS[@]}"; do
-    if [[ "$lib" == *::* ]]; then
+    if [[ "$lib" == *::* || "$lib" != */* ]]; then
         echo "target_link_libraries($APP_NAME PRIVATE $lib)" >> CMakeLists.txt
     else
         echo "target_link_libraries($APP_NAME PRIVATE \${CMAKE_SOURCE_DIR}/$lib)" >> CMakeLists.txt
@@ -412,6 +334,7 @@ for dll in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do
 done
 )SH"};
 
+    replaceAll(output, "<<SPEC_WINDOWS_CHECK>>", spec.windows_check);
     return output;
 }
 
@@ -507,23 +430,21 @@ fi
 
 // Setup Script
 ////////////////////////////////////////////////////////////////////////////////
-std::string createSetup()
+std::string createSetup(const TemplateSpec& spec)
 {
     std::string output { R"SH(#!/bin/bash
 #
-# app setup - checks prerequisites and prepares the FTXUI dependency.
+# app setup - checks prerequisites and prepares the <<SPEC_NAME>> dependency.
 #
 # Safe to run at any time; it does NOT assume a blank/fresh project and never
 # creates scaffolding. Optional flag:
-#   ./setup.sh --prefetch   download FTXUI now so the first ./build.sh works
-#                           even without network access.
+#   ./setup.sh --prefetch   download the dependency now so the first ./build.sh
+#                           works even without network access.
 #
-# FTXUI requirements covered here:
+# Requirements covered here:
 #   - cmake 3.16+            (FetchContent needs it; build.sh uses cmake+make)
-#   - a C++17 compiler        (g++ or clang++)
-#   - git                     (FetchContent clones FTXUI from GitHub)
+#   - a C++20 compiler        (g++ or clang++)
 #   - make                    (build.sh compiles with 'make')
-#   - network to github.com   (to download FTXUI on first build)
 #   - mingw-w64               (optional, only for ./build-windows.sh)
 
 set -e
@@ -552,76 +473,17 @@ if command -v g++ >/dev/null 2>&1; then
 elif command -v clang++ >/dev/null 2>&1; then
     echo "[OK] clang++ ($(clang++ --version | head -1))"
 else
-    echo "ERROR: no C++17 compiler found (g++ or clang++)"
+    echo "ERROR: no C++20 compiler found (g++ or clang++)"
     exit 1
 fi
-
-# --- git (FTXUI is fetched from GitHub) -------------------------------------
-command -v git >/dev/null 2>&1 || { echo "ERROR: git is required (FTXUI is fetched from GitHub)."; exit 1; }
-echo "[OK] git $(git --version | cut -d' ' -f3)"
 
 # --- make (build.sh compiles with 'make') ----------------------------------
 command -v make >/dev/null 2>&1 || { echo "ERROR: make is required (build.sh runs 'make')."; exit 1; }
 echo "[OK] make $(make --version | head -1 | sed 's/^GNU Make //')"
 
-# --- FTXUI dependency ------------------------------------------------------
-FTXUI_SRC="build/_deps/ftxui-src"
+<<SPEC_SETUP_CHECKS>>
 
-# A checkout counts as present only if it is actually populated (a stale empty
-# directory must not look like a cached dependency).
-ftxui_present() {
-    [ -f "$FTXUI_SRC/CMakeLists.txt" ] || [ -d "$FTXUI_SRC/src" ]
-}
-
-# Report the checked-out version, but only from the checkout's own git repo -
-# `git -C` would otherwise walk up into the project's repo if .git is missing.
-ftxui_version() {
-    if [ -e "$FTXUI_SRC/.git" ] || [ -f "$FTXUI_SRC/.git" ]; then
-        git -C "$FTXUI_SRC" describe --tags --always 2>/dev/null || echo "cached"
-    else
-        echo "cached"
-    fi
-}
-
-if ftxui_present; then
-    echo "[OK] FTXUI $(ftxui_version) (cached in $FTXUI_SRC)"
-elif [ "$PREFETCH" -eq 1 ]; then
-    echo "Prefetching FTXUI dependency (fetch only, no compile)..."
-    # Regenerate CMakeLists.txt from the template, exactly like build.sh does
-    # (keep this block in sync with build.sh / build-windows.sh).
-    source ./config.sh
-    cp CMakeLists.txt.in CMakeLists.txt
-    sed -i "s/<<TARGET_NAME>>/$APP_NAME/g" CMakeLists.txt
-    SOURCES_TMP=$(mktemp)
-    for s in "${SOURCES[@]}"; do
-        echo "    $s" >> "$SOURCES_TMP"
-    done
-    sed -i "/^<<SOURCES>>$/{
-        r $SOURCES_TMP
-        d
-    }" CMakeLists.txt
-    rm -f "$SOURCES_TMP"
-    for lib in "${LIBS[@]}"; do
-        if [[ "$lib" == *::* ]]; then
-            echo "target_link_libraries($APP_NAME PRIVATE $lib)" >> CMakeLists.txt
-        else
-            echo "target_link_libraries($APP_NAME PRIVATE \${CMAKE_SOURCE_DIR}/$lib)" >> CMakeLists.txt
-        fi
-    done
-    mkdir -p build
-    # Clear any stale/empty checkout so FetchContent's download step can clone
-    # fresh (git clone refuses an existing non-empty directory).
-    rm -rf "$FTXUI_SRC"
-    cmake -S . -B build
-    if ftxui_present; then
-        echo "[OK] FTXUI $(ftxui_version) fetched into $FTXUI_SRC"
-    else
-        echo "WARNING: FTXUI fetch did not produce $FTXUI_SRC - check network and rerun."
-    fi
-else
-    echo "FTXUI not fetched yet - it will be downloaded on first ./build.sh (needs network)."
-    echo "  To fetch it now:  ./setup.sh --prefetch"
-fi
+<<SPEC_SETUP_PREFETCH>>
 
 # --- Windows cross-build (optional) ----------------------------------------
 if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
@@ -636,6 +498,9 @@ echo "=== Setup complete ==="
 echo "Run ./build.sh to build."
     )SH"};
 
+    replaceAll(output, "<<SPEC_NAME>>", spec.name);
+    replaceAll(output, "<<SPEC_SETUP_CHECKS>>", spec.setup_checks);
+    replaceAll(output, "<<SPEC_SETUP_PREFETCH>>", spec.setup_prefetch);
     return output;
 }
 
@@ -644,110 +509,43 @@ echo "Run ./build.sh to build."
 
 // Upgrade Script
 ////////////////////////////////////////////////////////////////////////////////
-std::string createUpgrade()
+std::string createUpgrade(const TemplateSpec& spec)
 {
     std::string output { R"SH(#!/bin/bash
 #
-# upgrade.sh - bump the FTXUI dependency to a newer release.
+# upgrade.sh - check or bump the <<SPEC_NAME>> dependency.
 #
-#   ./upgrade.sh              upgrade to the latest FTXUI release on GitHub
-#   ./upgrade.sh <tag>        pin a specific tag, e.g. ./upgrade.sh v5.0.0
-#
-# What it does:
-#   - reads the current pin from CMakeLists.txt.in (the template build.sh uses)
-#   - updates it to the chosen/latest tag
-#   - clears the cached FetchContent checkouts so the new tag is actually used
-#   - runs a configure pass to fetch the new tag; on failure it rolls the
-#     template back to the previous pin
-#
-# FTXUI upgrades can break the app compile if its API changed - configure
-# passing here only means the dependency fetched; then run ./build.sh.
 
 set -euo pipefail
 
-REPO="https://github.com/ArthurSonzogni/FTXUI.git"
-TEMPLATE="CMakeLists.txt.in"
+<<SPEC_UPGRADE_BODY>>
+)SH"};
 
-command -v git >/dev/null 2>&1 || { echo "ERROR: git is required."; exit 1; }
-[ -f "$TEMPLATE" ] || { echo "ERROR: $TEMPLATE not found. Run from the repo root."; exit 1; }
+    replaceAll(output, "<<SPEC_NAME>>", spec.name);
+    replaceAll(output, "<<SPEC_UPGRADE_BODY>>", spec.upgrade_body);
+    return output;
+}
 
-CURRENT=$(grep -oP '^  GIT_TAG\s+\K\S+' "$TEMPLATE")
-echo "FTXUI currently pinned at: $CURRENT"
 
-if [ $# -ge 1 ]; then
-    TARGET="$1"
-    echo "Using requested tag: $TARGET"
-    git ls-remote --tags --refs "$REPO" | grep -q "refs/tags/$TARGET\$" \
-        || { echo "ERROR: tag '$TARGET' not found in $REPO."; exit 1; }
-else
-    echo "Querying latest FTXUI release from GitHub..."
-    VER=$(git ls-remote --tags --refs "$REPO" \
-        | grep -oP 'refs/tags/\K[vV][0-9]+(\.[0-9]+)+$' \
-        | sort -V | tail -1)
-    [ -n "$VER" ] || { echo "ERROR: could not determine the latest FTXUI tag (network?)."; exit 1; }
-    TARGET="$VER"
-fi
 
-if [ "$TARGET" = "$CURRENT" ]; then
-    echo "FTXUI is already at $TARGET - nothing to do."
-    exit 0
-fi
 
-echo ""
-echo "Upgrading FTXUI: $CURRENT -> $TARGET"
+// MinGW Toolchain
+////////////////////////////////////////////////////////////////////////////////
+std::string createMingwToolchain()
+{
+    std::string output { R"SH(set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
 
-sed -i "s|^  GIT_TAG .*|  GIT_TAG $TARGET|" "$TEMPLATE"
+set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
+set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
+set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
 
-# Clear cached FetchContent checkouts so the new tag is fetched on next build
-for dep in build/_deps/ftxui-src build/_deps/ftxui-build \
-           build-windows/_deps/ftxui-src build-windows/_deps/ftxui-build; do
-    if [ -e "$dep" ]; then
-        rm -rf "$dep"
-        echo "Removed cached: $dep"
-    fi
-done
-
-# Regenerate CMakeLists.txt from the template (same as build.sh) and run a
-# configure pass to fetch the new tag.
-echo ""
-echo "Verifying FTXUI $TARGET fetches..."
-source ./config.sh
-cp "$TEMPLATE" CMakeLists.txt
-sed -i "s/<<TARGET_NAME>>/$APP_NAME/g" CMakeLists.txt
-SOURCES_TMP=$(mktemp)
-for s in "${SOURCES[@]}"; do
-    echo "    $s" >> "$SOURCES_TMP"
-done
-sed -i "/^<<SOURCES>>$/{
-    r $SOURCES_TMP
-    d
-}" CMakeLists.txt
-rm -f "$SOURCES_TMP"
-for lib in "${LIBS[@]}"; do
-    if [[ "$lib" == *::* ]]; then
-        echo "target_link_libraries($APP_NAME PRIVATE $lib)" >> CMakeLists.txt
-    else
-        echo "target_link_libraries($APP_NAME PRIVATE \${CMAKE_SOURCE_DIR}/$lib)" >> CMakeLists.txt
-    fi
-done
-
-mkdir -p build
-if ! cmake -S . -B build; then
-    echo ""
-    echo "ERROR: configure failed for FTXUI $TARGET."
-    echo "  Check the CMake output above for changes required by the new release."
-    echo ""
-    echo "  Rolling back the pin to $CURRENT..."
-    sed -i "s|^  GIT_TAG .*|  GIT_TAG $CURRENT|" "$TEMPLATE"
-    rm -rf build/_deps/ftxui-src build/_deps/ftxui-build
-    echo "Rolled back. Nothing was changed."
-    exit 1
-fi
-
-echo ""
-echo "Done: FTXUI pinned to $TARGET ($TEMPLATE)."
-echo "Run ./build.sh to rebuild with the new FTXUI."
-    )SH"};
+set(CMAKE_FIND_ROOT_PATH /usr/x86_64-w64-mingw32)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+)SH"};
 
     return output;
 }
