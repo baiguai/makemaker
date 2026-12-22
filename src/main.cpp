@@ -1,43 +1,44 @@
 #include "main.h"
+#include "ftxui/ftxui.h"
+#include "imgui/imgui.h"
+#include "ncurses/ncurses.h"
+#include "qt/qt.h"
 
 const std::vector<std::string> proj_templates = {
     "Ftxui Project",
+    "Ncurses Project",
+    "Qt Project",
     "Dear ImGui Project"};
+
+const std::vector<std::string> proj_descriptions = {
+    "Terminal UI (FTXUI)",
+    "Terminal UI (ncurses)",
+    "Desktop GUI (Qt 6 Widgets)",
+    "Desktop GUI (Dear ImGui + GLFW)"};
 
 int main()
 {
-    std::string full_path { "" };
-
-    std::cout << "\n\nWELCOME TO MAKEMAKER.\n";
-    std::cout << "? - help   q - exit\n\n";
-    std::cout << "Project Templates:\n";
-
-    int idx = 1;
-    for (const auto& proj : proj_templates)
-    {
-        std::cout << "  " << idx << ": " << proj << "\n";
-        ++idx;
-    }
-
-    std::cout << "\n\n";
-
     try
     {
-        full_path = getFullPath();
-        getProjectType(full_path);
+        while (true)
+        {
+            ui::banner();
+            ui::menu(proj_templates, proj_descriptions);
+            int type = getProjectType();
+            std::string full_path = getFullPath();
+            createProject(full_path, type);
+        }
     }
     catch (UserQuit&)
     {
         return 0;
     }
-
-    return 0;
 }
 
 std::string getFullPath()
 {
     std::string p { "" };
-    std::cout << "Enter the full path to your project:\n";
+    ui::prompt("Enter the full path to your project:");
     std::getline(std::cin, p);
 
     if (handleCommands(p))
@@ -49,51 +50,65 @@ std::string getFullPath()
 
     if (!folderExists(std::filesystem::path(p)))
     {
-        std::cout << "The specified directory doesn't exist.\n\n";
+        ui::error("The specified directory doesn't exist.");
         return getFullPath();
     }
 
     return p;
 }
 
-void getProjectType(std::string& full_path)
+int getProjectType()
 {
     std::string tmp { "" };
     int t = 1;
-    std::cout << "Enter the template number:\n";
+    ui::prompt("Enter the template number:");
     std::getline(std::cin, tmp);
 
     if (handleCommands(tmp))
     {
-        getProjectType(full_path);
-        return;
+        return getProjectType();
     }
 
     try
     {
         t = std::stoi(tmp) - 1;
-        if (t < 0 || static_cast<std::size_t>(t) >= proj_templates.size()) throw;
     }
     catch (...)
     {
-        std::cout << "Be sure to enter a valid project template number.\n\n";
-        getProjectType(full_path);
-        return;
+        t = -1;
     }
 
-
-    switch (t)
+    if (t < 0 || static_cast<std::size_t>(t) >= proj_templates.size())
     {
-        case 1: // Dear ImGui
-            showHelp();
-            copyTemplate(full_path, "./tmplt/imgui/");
+        ui::error("Be sure to enter a valid project template number.");
+        return getProjectType();
+    }
+
+    return t;
+}
+
+void createProject(const std::string& full_path, int type)
+{
+    switch (type)
+    {
+        case 1: // Ncurses
+            buildNcursesTemplate(full_path);
+            break;
+
+        case 2: // Qt
+            buildQtTemplate(full_path);
+            break;
+
+        case 3: // Dear ImGui
+            buildImGuiTemplate(full_path);
             break;
 
         default: // Ftxui
-            buildCMakeList(full_path);
-            std::cout << "\n\nTemplate created at: " << full_path << "\n\n\n";
+            buildFtxuiTemplate(full_path);
             break;
     }
+
+    ui::success("Template created at: " + full_path);
 }
 
 bool handleCommands(const std::string& cmd)
@@ -114,15 +129,5 @@ bool handleCommands(const std::string& cmd)
 
 void showHelp()
 {
-    std::cout << "\n\n";
-    std::cout << "Available Project Templates:\n\n";
-
-    int idx = 1;
-    for (const auto& proj : proj_templates)
-    {
-        std::cout << "  " << idx << ": " << proj << "\n";
-        ++idx;
-    }
-
-    std::cout << "\n\n\n";
+    ui::help(proj_templates, proj_descriptions);
 }
