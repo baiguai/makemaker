@@ -67,7 +67,7 @@ protected:
 std::string createCMakeDeps()
 {
     std::string output { R"SH(find_package(Qt6 REQUIRED COMPONENTS Widgets)
-set_target_properties(<<TARGET_NAME>> PROPERTIES AUTOMOC ON)
+set_target_properties(${PROJECT_NAME} PROPERTIES AUTOMOC ON)
 )SH"};
 
     return output;

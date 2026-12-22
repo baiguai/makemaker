@@ -27,7 +27,11 @@ std::string createMainHpp()
     std::string output { R"SH(#ifndef MAIN_HPP
 #define MAIN_HPP
 
+#ifdef _WIN32
+#include <curses.h>
+#else
 #include <ncurses.h>
+#endif
 
 #endif
 )SH"};
@@ -37,8 +41,27 @@ std::string createMainHpp()
 
 std::string createCMakeDeps()
 {
-    std::string output { R"SH(find_package(Curses REQUIRED)
-target_include_directories(<<TARGET_NAME>> PRIVATE ${CURSES_INCLUDE_DIRS})
+    std::string output { R"SH(if(WIN32)
+    include(FetchContent)
+    FetchContent_Declare(pdcurses
+      GIT_REPOSITORY https://github.com/wmcbrine/PDCurses.git
+      GIT_TAG 3.9
+    )
+    FetchContent_MakeAvailable(pdcurses)
+    file(GLOB PDCURSES_CORE ${pdcurses_SOURCE_DIR}/pdcurses/*.c)
+    file(GLOB PDCURSES_PLATFORM ${pdcurses_SOURCE_DIR}/wincon/*.c)
+    add_library(pdcurses_lib STATIC ${PDCURSES_CORE} ${PDCURSES_PLATFORM})
+    target_include_directories(pdcurses_lib PUBLIC
+      ${pdcurses_SOURCE_DIR}
+      ${pdcurses_SOURCE_DIR}/wincon
+      ${pdcurses_SOURCE_DIR}/pdcurses
+    )
+    target_compile_definitions(pdcurses_lib PUBLIC PDC_WIDE)
+    target_link_libraries(${PROJECT_NAME} PRIVATE pdcurses_lib)
+else()
+    find_package(Curses REQUIRED)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${CURSES_INCLUDE_DIRS})
+endif()
 )SH"};
 
     return output;
@@ -56,6 +79,10 @@ else
     echo "  Install it with:  sudo apt install -y libncurses-dev"
     exit 1
 fi
+
+# --- git (PDCurses is fetched for Windows builds) ---------------------------
+command -v git >/dev/null 2>&1 || { echo "ERROR: git is required (PDCurses is fetched for Windows builds)."; exit 1; }
+echo "[OK] git $(git --version | cut -d' ' -f3)"
 )SH"};
 
     return output;
@@ -82,31 +109,20 @@ echo "  sudo apt install --only-upgrade libncurses-dev"
     return output;
 }
 
-std::string createWindowsCheck()
-{
-    std::string output { R"SH(if ! echo '#include <ncurses.h>' | x86_64-w64-mingw32-gcc -x c - -fsyntax-only 2>/dev/null; then
-    echo "Warning: MinGW ncurses headers not found - skipping Windows build."
-    echo "  Install a MinGW-w64 ncurses package to enable Windows cross-builds."
-    exit 0
-fi
-)SH"};
-
-    return output;
-}
 }
 
 void buildNcursesTemplate(const std::string& full_path)
 {
     TemplateSpec spec;
     spec.name = "ncurses";
-    spec.libs = "    \"curses\"";
+    spec.libs = "    \"$<$<NOT:$<PLATFORM_ID:Windows>>:curses>\"";
     spec.cmake_deps = createCMakeDeps();
     spec.main_cpp = createMainCpp();
     spec.main_hpp = createMainHpp();
     spec.setup_checks = createSetupChecks();
     spec.setup_prefetch = "";
     spec.upgrade_body = createUpgradeBody();
-    spec.windows_check = createWindowsCheck();
+    spec.windows_check = "";
 
     writeTemplate(full_path, spec);
 }

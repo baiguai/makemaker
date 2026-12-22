@@ -88,7 +88,19 @@ FetchContent_Declare(imgui
 )
 FetchContent_MakeAvailable(imgui)
 
-find_package(glfw3 REQUIRED)
+if(WIN32)
+  set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+  set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(glfw
+    GIT_REPOSITORY https://github.com/glfw/glfw.git
+    GIT_TAG 3.4
+  )
+  FetchContent_MakeAvailable(glfw)
+else()
+  find_package(glfw3 REQUIRED)
+endif()
 find_package(OpenGL REQUIRED)
 
 add_library(imgui_lib STATIC
@@ -105,6 +117,9 @@ target_include_directories(imgui_lib PUBLIC
   ${imgui_SOURCE_DIR}/backends
 )
 target_link_libraries(imgui_lib PUBLIC glfw)
+if(WIN32)
+  target_link_libraries(imgui_lib PUBLIC OpenGL::GL)
+endif()
 )SH"};
 
     return output;
@@ -283,17 +298,6 @@ echo "Run ./build.sh to rebuild with the new Dear ImGui."
     return output;
 }
 
-std::string createWindowsCheck()
-{
-    std::string output { R"SH(if ! echo '#include <GLFW/glfw3.h>' | x86_64-w64-mingw32-gcc -x c - -fsyntax-only 2>/dev/null; then
-    echo "Warning: MinGW GLFW headers not found - skipping Windows build."
-    echo "  Install MinGW-w64 GLFW and OpenGL to enable Windows cross-builds."
-    exit 0
-fi
-)SH"};
-
-    return output;
-}
 }
 
 void buildImGuiTemplate(const std::string& full_path)
@@ -307,7 +311,7 @@ void buildImGuiTemplate(const std::string& full_path)
     spec.setup_checks = createSetupChecks();
     spec.setup_prefetch = createSetupPrefetch();
     spec.upgrade_body = createUpgradeBody();
-    spec.windows_check = createWindowsCheck();
+    spec.windows_check = "";
 
     writeTemplate(full_path, spec);
 }

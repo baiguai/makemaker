@@ -48,6 +48,7 @@ void writeTemplate(const std::string& full_path, const TemplateSpec& spec)
     writeFile(full_path + "/src/main.cpp", spec.main_cpp);
     writeFile(full_path + "/src/main.hpp", spec.main_hpp);
     writeScript(full_path + "/cmake/mingw-x86_64.cmake", createMingwToolchain());
+    writeFile(full_path + "/cmake/deps.cmake", spec.cmake_deps);
     writeScript(full_path + "/config.sh", createCMakeConfig(spec));
     writeScript(full_path + "/CMakeLists.txt.in", createCMakeTmplt(spec));
     writeScript(full_path + "/build.sh", createCMakeBuild());
@@ -113,7 +114,7 @@ HEADERS=(
 std::string createCMakeTmplt(const TemplateSpec& spec)
 {
     std::string output { R"SH(cmake_minimum_required(VERSION 3.16)
-project(<<TARGET_NAME>> VERSION 1.0.0 LANGUAGES CXX)
+project(<<TARGET_NAME>> VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -209,6 +210,17 @@ sed -i "/^<<SOURCES>>$/{
 }" ../CMakeLists.txt
 rm -f "$SOURCES_TMP"
 
+# Inject cmake dependencies
+CMAKE_DEPS_FILE="../cmake/deps.cmake"
+if [ -f "$CMAKE_DEPS_FILE" ]; then
+    sed -i "/^<<SPEC_CMAKE_DEPS>>$/{
+        r $CMAKE_DEPS_FILE
+        d
+    }" ../CMakeLists.txt
+else
+    sed -i "/^<<SPEC_CMAKE_DEPS>>$/d" ../CMakeLists.txt
+fi
+
 # Inject library files
 for lib in "${LIBS[@]}"; do
     if [[ "$lib" == *::* || "$lib" != */* ]]; then
@@ -298,8 +310,18 @@ sed -i "/^<<SOURCES>>$/{
     r $SOURCES_TMP
     d
 }" CMakeLists.txt
-
 rm -f "$SOURCES_TMP"
+
+# Inject cmake dependencies
+CMAKE_DEPS_FILE="cmake/deps.cmake"
+if [ -f "$CMAKE_DEPS_FILE" ]; then
+    sed -i "/^<<SPEC_CMAKE_DEPS>>$/{
+        r $CMAKE_DEPS_FILE
+        d
+    }" CMakeLists.txt
+else
+    sed -i "/^<<SPEC_CMAKE_DEPS>>$/d" CMakeLists.txt
+fi
 
 for lib in "${LIBS[@]}"; do
     if [[ "$lib" == *::* || "$lib" != */* ]]; then

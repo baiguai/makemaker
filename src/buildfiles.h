@@ -18,6 +18,7 @@ struct TemplateSpec
     std::string setup_prefetch;
     std::string upgrade_body;
     std::string windows_check;
+    std::string windows_ldflags = "-mwindows";
 };
 
 void makeExecutable(const std::string& path);
