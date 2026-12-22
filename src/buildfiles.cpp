@@ -12,7 +12,7 @@ void makeExecutable(const std::string& path)
         fs::perm_options::replace);
 }
 
-void writeScript(const std::string& path, const std::string& content)
+void writeFile(const std::string& path, const std::string& content)
 {
     std::ofstream out(path);
     if (!out.is_open()) {
@@ -20,6 +20,11 @@ void writeScript(const std::string& path, const std::string& content)
     }
     out << content;
     out.close();
+}
+
+void writeScript(const std::string& path, const std::string& content)
+{
+    writeFile(path, content);
     makeExecutable(path);
 }
 
@@ -29,8 +34,10 @@ void writeScript(const std::string& path, const std::string& content)
 void buildCMakeList(const std::string& full_path)
 {
     fs::create_directories(full_path + "/src");
-    fs::create_directories(full_path + "/patches");
-    writeScript(full_path + "/patches/ftxui-c0-delivery.patch", createPatch());
+    writeFile(full_path + "/src/main.cpp", createMainCpp());
+    writeFile(full_path + "/src/main.hpp", createMainHpp());
+    fs::create_directories(full_path + "/cmake");
+    writeScript(full_path + "/cmake/mingw-x86_64.cmake", createMingwToolchain());
     writeScript(full_path + "/config.sh", createCMakeConfig());
     writeScript(full_path + "/CMakeLists.txt.in", createCMakeTmplt());
     writeScript(full_path + "/build.sh", createCMakeBuild());
@@ -75,27 +82,70 @@ void copyTemplate(const std::string& full_path, const std::string& template_name
 
 
 
-// Ftxui Patch
+// Hello World Sources
 ////////////////////////////////////////////////////////////////////////////////
-std::string createPatch()
+std::string createMainCpp()
 {
-    std::string output { R"SH(
-diff --git a/src/ftxui/component/terminal_input_parser.cpp b/src/ftxui/component/terminal_input_parser.cpp
-index 3ba0e69d..01b13c69 100644
---- a/src/ftxui/component/terminal_input_parser.cpp
-+++ b/src/ftxui/component/terminal_input_parser.cpp
-@@ -166,10 +166,6 @@ TerminalInputParser::Output TerminalInputParser::Parse() {
-   }
- 
-   switch (Current()) {
--    case 24:  // CAN NOLINT
--    case 26:  // SUB NOLINT
--      return DROP;
--
-     case '\x1B':
-       return ParseESC();
-     default:
-    )SH"};
+    std::string output { R"SH(#include "main.hpp"
+
+int main()
+{
+    using namespace ftxui;
+
+    auto screen = ScreenInteractive::TerminalOutput();
+    auto quit = Button("Quit", screen.ExitLoopClosure());
+    auto layout = Container::Vertical({quit});
+    auto renderer = Renderer(layout, [&] {
+        return vbox({
+            text("Hello, World!") | center,
+            separator(),
+            quit->Render() | center,
+        }) | border;
+    });
+
+    screen.Loop(renderer);
+    return 0;
+}
+)SH"};
+
+    return output;
+}
+
+std::string createMainHpp()
+{
+    std::string output { R"SH(#ifndef MAIN_HPP
+#define MAIN_HPP
+
+#include <ftxui/component/component.hpp>
+#include <ftxui/component/screen_interactive.hpp>
+#include <ftxui/dom/elements.hpp>
+
+#endif
+)SH"};
+
+    return output;
+}
+
+
+
+
+// MinGW Toolchain
+////////////////////////////////////////////////////////////////////////////////
+std::string createMingwToolchain()
+{
+    std::string output { R"SH(set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86_64)
+
+set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
+set(CMAKE_CXX_COMPILER x86_64-w64-mingw32-g++)
+set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
+
+set(CMAKE_FIND_ROOT_PATH /usr/x86_64-w64-mingw32)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+)SH"};
 
     return output;
 }
@@ -115,7 +165,6 @@ APP_NAME="App"
 
 SOURCES=(
     "src/main.cpp"
-    "src/utils.cpp"
 )
 
 LIBS=(
@@ -126,7 +175,6 @@ LIBS=(
 
 HEADERS=(
     "src/main.hpp"
-    "src/utils.hpp"
 )
 )SH"};
 
@@ -155,7 +203,6 @@ include(FetchContent)
 FetchContent_Declare(ftxui
   GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI.git
   GIT_TAG v7.0.3
-  PATCH_COMMAND git checkout -- . && git apply ${CMAKE_CURRENT_SOURCE_DIR}/patches/ftxui-c0-delivery.patch
 )
 FetchContent_MakeAvailable(ftxui)
 
@@ -474,8 +521,7 @@ std::string createSetup()
 # FTXUI requirements covered here:
 #   - cmake 3.16+            (FetchContent needs it; build.sh uses cmake+make)
 #   - a C++17 compiler        (g++ or clang++)
-#   - git                     (FetchContent clones FTXUI from GitHub; the
-#                              PATCH_COMMAND also runs 'git apply')
+#   - git                     (FetchContent clones FTXUI from GitHub)
 #   - make                    (build.sh compiles with 'make')
 #   - network to github.com   (to download FTXUI on first build)
 #   - mingw-w64               (optional, only for ./build-windows.sh)
@@ -510,8 +556,8 @@ else
     exit 1
 fi
 
-# --- git (FTXUI is fetched from GitHub and patched with 'git apply') -------
-command -v git >/dev/null 2>&1 || { echo "ERROR: git is required (FTXUI is fetched from GitHub and patched)."; exit 1; }
+# --- git (FTXUI is fetched from GitHub) -------------------------------------
+command -v git >/dev/null 2>&1 || { echo "ERROR: git is required (FTXUI is fetched from GitHub)."; exit 1; }
 echo "[OK] git $(git --version | cut -d' ' -f3)"
 
 # --- make (build.sh compiles with 'make') ----------------------------------
@@ -611,22 +657,19 @@ std::string createUpgrade()
 #   - reads the current pin from CMakeLists.txt.in (the template build.sh uses)
 #   - updates it to the chosen/latest tag
 #   - clears the cached FetchContent checkouts so the new tag is actually used
-#   - runs a configure pass to fetch the new tag and verify the local patch
-#     (patches/ftxui-c0-delivery.patch) still applies; on failure it rolls
-#     the template back to the previous pin
+#   - runs a configure pass to fetch the new tag; on failure it rolls the
+#     template back to the previous pin
 #
 # FTXUI upgrades can break the app compile if its API changed - configure
-# passing here only means the patch applied; then run ./build.sh.
+# passing here only means the dependency fetched; then run ./build.sh.
 
 set -euo pipefail
 
 REPO="https://github.com/ArthurSonzogni/FTXUI.git"
 TEMPLATE="CMakeLists.txt.in"
-PATCH="patches/ftxui-c0-delivery.patch"
 
 command -v git >/dev/null 2>&1 || { echo "ERROR: git is required."; exit 1; }
 [ -f "$TEMPLATE" ] || { echo "ERROR: $TEMPLATE not found. Run from the repo root."; exit 1; }
-[ -f "$PATCH" ] || { echo "ERROR: $PATCH not found."; exit 1; }
 
 CURRENT=$(grep -oP '^  GIT_TAG\s+\K\S+' "$TEMPLATE")
 echo "FTXUI currently pinned at: $CURRENT"
@@ -665,9 +708,9 @@ for dep in build/_deps/ftxui-src build/_deps/ftxui-build \
 done
 
 # Regenerate CMakeLists.txt from the template (same as build.sh) and run a
-# configure pass to fetch the new tag and verify the patch still applies.
+# configure pass to fetch the new tag.
 echo ""
-echo "Verifying FTXUI $TARGET fetches and the patch applies..."
+echo "Verifying FTXUI $TARGET fetches..."
 source ./config.sh
 cp "$TEMPLATE" CMakeLists.txt
 sed -i "s/<<TARGET_NAME>>/$APP_NAME/g" CMakeLists.txt
@@ -692,15 +735,7 @@ mkdir -p build
 if ! cmake -S . -B build; then
     echo ""
     echo "ERROR: configure failed for FTXUI $TARGET."
-    echo "  The local patch ($PATCH) no longer applies cleanly."
-    echo ""
-    echo "  For FTXUI >= v6.0.0 the CAN/SUB fix is already upstream:"
-    echo "  Parse() returns SPECIAL for every C0 byte (incl. Ctrl+X/Ctrl+Z),"
-    echo "  so the patch is obsolete - remove the 'PATCH_COMMAND ...' line"
-    echo "  from $TEMPLATE and run ./upgrade.sh again."
-    echo ""
-    echo "  For older versions, re-baseline the patch against the new source"
-    echo "  and run ./upgrade.sh again."
+    echo "  Check the CMake output above for changes required by the new release."
     echo ""
     echo "  Rolling back the pin to $CURRENT..."
     sed -i "s|^  GIT_TAG .*|  GIT_TAG $CURRENT|" "$TEMPLATE"

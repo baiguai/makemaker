@@ -8,11 +8,14 @@
 #include <stdexcept>
 
 void makeExecutable(const std::string& path);
+void writeFile(const std::string& path, const std::string& content);
 void writeScript(const std::string& path, const std::string& content);
 void buildCMakeList(const std::string& full_path);
 void copyTemplate(const std::string& full_path, const std::string& template_name);
 
-std::string createPatch();
+std::string createMainCpp();
+std::string createMainHpp();
+std::string createMingwToolchain();
 std::string createCMakeConfig();
 std::string createCMakeTmplt();
 std::string createCMakeBuild();
